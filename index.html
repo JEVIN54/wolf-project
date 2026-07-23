@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WOLF PROJECT — Şarkı Tahmin Oyunu</title>
+  <meta name="description" content="Sevdiğin sanatçının şarkılarını tahmin et! Beat dinle, doğru şarkıyı bul.">
+  <meta name="theme-color" content="#060610">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+  <script>
+    window.__ytQueue = [];
+    window.onYouTubeIframeAPIReady = function () {
+      window.__ytAPIReady = true;
+      window.__ytQueue.forEach(fn => fn());
+      window.__ytQueue = [];
+    };
+  </script>
+
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- Ambient background -->
+  <div class="bg-glow bg-glow-1"></div>
+  <div class="bg-glow bg-glow-2"></div>
+  <div class="bg-glow bg-glow-3"></div>
+  <div class="grid-overlay"></div>
+
+  <!-- Hidden YouTube player -->
+  <div id="ytPlayerWrapper" style="position:fixed;bottom:0;right:0;width:320px;height:180px;transform:scale(0.01);transform-origin:bottom right;z-index:1;pointer-events:none;">
+    <div id="ytPlayerContainer"></div>
+  </div>
+
+  <div class="app-container">
+
+    <!-- ── HEADER ── -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-logo">
+          <i class="fa-solid fa-paw" style="color:var(--cyan)"></i>
+        </div>
+        <div class="brand-text">
+          <h1>WOLF <span>PROJECT</span></h1>
+          <p class="tagline">Şarkı Tahmin Quiz Oyunu</p>
+        </div>
+      </div>
+
+      <nav class="nav-actions">
+        <button id="btnChangeNick" class="btn btn-secondary nav-btn nick-pill" title="Takma Ad Değiştir">
+          <i class="fa-solid fa-user-astronaut"></i>
+          <span id="headerNickDisplay">Oyuncu</span>
+        </button>
+        <button id="btnLeaderboard" class="btn btn-warning nav-btn">
+          <i class="fa-solid fa-trophy"></i> Skor
+        </button>
+        <button id="btnToggleSound" class="btn btn-icon" title="Ses Aç/Kapat">
+          <i class="fa-solid fa-volume-high" id="iconSound"></i>
+        </button>
+      </nav>
+    </header>
+
+    <!-- ── MAIN ── -->
+    <main class="main-content">
+
+      <!-- SCREEN: HOME / MODE SELECT -->
+      <section id="screenHome" class="screen active">
+        <div class="hero-banner">
+          <div class="hero-tag">
+            <i class="fa-solid fa-microphone-lines"></i> SANATÇI TABANLI QUIZ
+          </div>
+          <h2>HANGİ ŞARKIYI BİLİRSİN?</h2>
+          <p>Favori sanatçını gir — YouTube'dan en popüler şarkıları çekilir.<br>Rastgele kesitler çalar, doğru şarkıyı bul!</p>
+        </div>
+
+        <div class="modes-grid">
+
+          <div class="mode-card" data-mode="classic">
+            <div class="mode-icon-wrap"><i class="fa-solid fa-play-circle"></i></div>
+            <h3>KLASİK QUIZ</h3>
+            <p>10 soruluk klasik format. Şarkının ortasından rastgele bir yerden çalar, tahmin et.</p>
+            <span class="mode-pill"><i class="fa-solid fa-circle-check"></i> 10 Soru · 15sn</span>
+            <button class="mode-start-btn">BAŞLA <i class="fa-solid fa-arrow-right"></i></button>
+          </div>
+
+          <div class="mode-card" data-mode="timeattack">
+            <div class="mode-icon-wrap"><i class="fa-solid fa-stopwatch"></i></div>
+            <h3>ZAMANA KARŞI</h3>
+            <p>Daha az süre! 12 saniyede tahmin et, hızlı ol, doğru ol.</p>
+            <span class="mode-pill"><i class="fa-solid fa-bolt"></i> Tüm Şarkılar · 12sn</span>
+            <button class="mode-start-btn">HIZLI YARIŞ <i class="fa-solid fa-arrow-right"></i></button>
+          </div>
+
+          <div class="mode-card" data-mode="hardcore">
+            <div class="mode-icon-wrap"><i class="fa-solid fa-skull-crossbones"></i></div>
+            <h3>HARDCORE</h3>
+            <p>Sadece 8 saniye. Hata yapmazsın, asistansız, ipucusuz. En zorlu mod.</p>
+            <span class="mode-pill"><i class="fa-solid fa-fire"></i> 8sn · Zor</span>
+            <button class="mode-start-btn">MEYDAN OKU <i class="fa-solid fa-arrow-right"></i></button>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- SCREEN: LOADING -->
+      <section id="screenLoading" class="screen">
+        <div class="loading-card">
+          <div class="loading-icon">
+            <i class="fa-solid fa-compact-disc vinyl-spin"></i>
+          </div>
+          <h2>
+            <span id="loadingArtistName" class="artist-highlight">Sanatçı</span> Şarkıları
+          </h2>
+          <p id="loadingStatus" class="loading-status-text">Aranıyor...</p>
+          <div class="progress-track" style="margin: 16px auto; max-width: 400px;">
+            <div class="progress-fill" id="loadingProgress" style="width:0%;transition:width .4s ease;"></div>
+          </div>
+          <ul id="loadingSongList" class="loading-song-list"></ul>
+        </div>
+      </section>
+
+      <!-- SCREEN: QUIZ -->
+      <section id="screenQuiz" class="screen">
+
+        <div class="quiz-topbar">
+          <div class="topbar-item">
+            <span class="label">Oyuncu</span>
+            <span class="value" id="quizPlayerNick">—</span>
+          </div>
+          <div class="topbar-item">
+            <span class="label">Sanatçı</span>
+            <span class="value artist-badge-sm" id="quizArtistBadge">—</span>
+          </div>
+          <div class="topbar-item">
+            <span class="label">Soru</span>
+            <span class="value" id="quizQuestionCount">1/10</span>
+          </div>
+          <div class="topbar-item timer-item" id="timerBox">
+            <i class="fa-regular fa-clock"></i>
+            <span class="value" id="quizTimer">15</span>s
+          </div>
+          <div class="topbar-item">
+            <span class="label">Skor</span>
+            <span class="value highlight-text" id="quizScore">0</span>
+          </div>
+          <div class="topbar-item">
+            <span class="label">Seri</span>
+            <span class="value combo-text" id="quizStreak">×1</span>
+          </div>
+        </div>
+
+        <div class="progress-track">
+          <div class="progress-fill" id="quizProgressBar" style="width:0%"></div>
+        </div>
+
+        <div class="visualizer-card">
+          <div class="vinyl-display" id="vinylDisplay">
+            <div class="vinyl-cover">
+              <div class="cover-inner" id="coverArt">
+                <i class="fa-solid fa-music question-mark"></i>
+              </div>
+            </div>
+            <div class="vinyl-disc" id="vinylDisc">
+              <div class="disc-label">?</div>
+            </div>
+          </div>
+
+          <div class="canvas-wrapper">
+            <canvas id="audioVisualizer" width="500" height="100"></canvas>
+            <div class="audio-status-overlay hidden" id="audioStatusOverlay">
+              <i class="fa-solid fa-circle-notch fa-spin"></i> Yükleniyor...
+            </div>
+          </div>
+
+          <div class="beat-controls">
+            <button id="btnReplayBeat" class="btn btn-secondary btn-icon-text">
+              <i class="fa-solid fa-rotate-right"></i> Tekrar Dinle
+            </button>
+            <button id="btnUseHint" class="btn btn-warning btn-icon-text">
+              <i class="fa-solid fa-lightbulb"></i> İpucu (−50 puan)
+            </button>
+          </div>
+
+          <div id="hintBox" class="hint-box hidden">
+            <div class="hint-title"><i class="fa-solid fa-eye"></i> İpucu</div>
+            <div id="hintText">...</div>
+          </div>
+        </div>
+
+        <div class="question-section">
+          <h3 class="question-title" id="questionTitle">Bu Şarkı Hangisi?</h3>
+          <div class="options-grid" id="optionsGrid"></div>
+        </div>
+
+        <div class="quiz-footer-actions">
+          <button id="btnQuitQuiz" class="btn btn-outline-danger">
+            <i class="fa-solid fa-door-open"></i> Quizi Bırak
+          </button>
+        </div>
+      </section>
+
+      <!-- SCREEN: RESULTS -->
+      <section id="screenResults" class="screen">
+        <div class="results-card">
+          <div class="results-badge" id="resultsBadge">TAMAMLANDI!</div>
+          <div class="results-artist-tag">
+            <i class="fa-solid fa-microphone-lines"></i>
+            <span id="resArtistName">Sanatçı</span>
+          </div>
+          <h2 id="resultsTitle">QUIZ BİTTİ</h2>
+          <div class="score-display">
+            <div class="score-circle">
+              <span class="number" id="finalScore">0</span>
+              <span class="label">TOPLAM PUAN</span>
+            </div>
+          </div>
+          <div class="results-stats-grid">
+            <div class="stat-box">
+              <i class="fa-solid fa-check-double text-success"></i>
+              <div class="stat-val" id="resCorrect">0/0</div>
+              <div class="stat-lbl">Doğru</div>
+            </div>
+            <div class="stat-box">
+              <i class="fa-solid fa-fire text-warning"></i>
+              <div class="stat-val" id="resMaxStreak">0</div>
+              <div class="stat-lbl">En Uzun Seri</div>
+            </div>
+            <div class="stat-box">
+              <i class="fa-solid fa-bullseye text-cyan"></i>
+              <div class="stat-val" id="resAccuracy">0%</div>
+              <div class="stat-lbl">Doğruluk</div>
+            </div>
+          </div>
+          <div class="results-actions">
+            <button id="btnOpenLeaderboardFromResults" class="btn btn-warning btn-lg" onclick="document.getElementById('btnLeaderboard').click()">
+              <i class="fa-solid fa-trophy"></i> Skor Tablosu
+            </button>
+            <button id="btnPlayAgain" class="btn btn-primary btn-lg">
+              <i class="fa-solid fa-rotate"></i> Tekrar Oyna
+            </button>
+            <button id="btnChangeArtist" class="btn btn-cyan btn-lg">
+              <i class="fa-solid fa-magnifying-glass"></i> Sanatçı Değiştir
+            </button>
+            <button id="btnBackToHome" class="btn btn-secondary btn-lg">
+              <i class="fa-solid fa-house"></i> Ana Menü
+            </button>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ═══════════════ MODALS ═══════════════ -->
+
+  <!-- MODAL: ARTIST INPUT -->
+  <div class="modal" id="modalArtist">
+    <div class="modal-content artist-modal-content">
+      <div class="artist-modal-header">
+        <div class="artist-modal-icon">
+          <i class="fa-solid fa-microphone-lines"></i>
+        </div>
+        <h3>Sanatçı Adı Gir</h3>
+        <p>YouTube'dan o sanatçının en popüler şarkıları otomatik olarak çekilecek.</p>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label><i class="fa-brands fa-youtube" style="color:#ff0000"></i> Sanatçı / Müzisyen Adı</label>
+          <input type="text" id="inputArtist" placeholder="Örn: Ceg, Sagopa Kajmer, Ezhel..." class="input-field" maxlength="60" autocomplete="off">
+          <div class="artist-error" id="artistSearchError"></div>
+        </div>
+        <div class="artist-examples">
+          <span class="example-label">Örnek sanatçılar:</span>
+          <button class="example-pill" onclick="document.getElementById('inputArtist').value='Ceg'">Ceg</button>
+          <button class="example-pill" onclick="document.getElementById('inputArtist').value='Ezhel'">Ezhel</button>
+          <button class="example-pill" onclick="document.getElementById('inputArtist').value='Sagopa Kajmer'">Sagopa Kajmer</button>
+          <button class="example-pill" onclick="document.getElementById('inputArtist').value='Hidra'">Hidra</button>
+          <button class="example-pill" onclick="document.getElementById('inputArtist').value='Şanışer'">Şanışer</button>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close="modalArtist">
+          <i class="fa-solid fa-xmark"></i> İptal
+        </button>
+        <button id="btnSearchArtist" class="btn btn-primary glow-pulse" style="flex:1; font-size:1rem; padding:14px;">
+          <i class="fa-brands fa-youtube"></i> Şarkıları Çek &amp; Oyna
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: NICKNAME -->
+  <div class="modal" id="modalNickname">
+    <div class="modal-content" style="max-width:420px;">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-user-ninja" style="color:var(--green)"></i> Takma Ad</h3>
+        <button class="modal-close" data-close="modalNickname">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="color:var(--text-2);font-size:.9rem;margin-bottom:16px;">Skor tablosunda görünmek için bir takma ad gir:</p>
+        <div class="form-group">
+          <label>Nickname</label>
+          <input type="text" id="inputNickname" placeholder="Örn: Jagged_King" class="input-field" maxlength="20">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnConfirmNick" class="btn btn-primary btn-block">
+          <i class="fa-solid fa-check"></i> Kaydet
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: LEADERBOARD -->
+  <div class="modal" id="modalLeaderboard">
+    <div class="modal-content" style="max-width:700px; border-color:rgba(245,158,11,.35); box-shadow:0 0 50px rgba(245,158,11,.15);">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-trophy" style="color:var(--gold)"></i> Liderlik Tablosu</h3>
+        <button class="modal-close" data-close="modalLeaderboard">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="leaderboard-table-wrapper">
+          <table class="leaderboard-table">
+            <thead>
+              <tr>
+                <th>Sıra</th><th>Oyuncu</th><th>Skor</th>
+                <th>Sanatçı</th><th>Doğruluk</th><th>Tarih</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboardTbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnClearLeaderboard" class="btn btn-outline-danger btn-sm">Sıfırla</button>
+        <button class="btn btn-secondary" data-close="modalLeaderboard">Kapat</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+  <script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>
