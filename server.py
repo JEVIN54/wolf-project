@@ -298,14 +298,16 @@ class Handler(BaseHTTPRequestHandler):
 
                 print(f"[Download] Fetching audio: {vid_id} — {song['title']}")
                 ydl_opts = {
-                    'format': 'ba[ext=m4a]/ba[ext=webm]/ba/b',
+                    'format': '140/251/249/250/139/ba[ext=m4a]/ba[ext=webm]/ba/b',
                     'outtmpl': os.path.join(CACHE_DIR, '%(id)s.%(ext)s'),
                     'quiet': True,
                     'no_warnings': True,
-                    'socket_timeout': 20,
-                    'retries': 2,
+                    'socket_timeout': 15,
+                    'retries': 3,
                     'nocheckcertificate': True,
+                    'geo_bypass': True,
                     'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                    'extractor_args': {'youtube': ['player_client=android,web,tv']},
                 }
                 with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                     ydl.extract_info(song['url'], download=True)
@@ -334,10 +336,14 @@ class Handler(BaseHTTPRequestHandler):
                             "audioUrl": f"/audio_cache/{cached_file}"}
 
             ydl_opts = {
-                'format': 'ba[ext=m4a]/ba[ext=webm]/ba/b',
+                'format': '140/251/249/250/139/ba[ext=m4a]/ba[ext=webm]/ba/b',
                 'outtmpl': os.path.join(CACHE_DIR, '%(id)s.%(ext)s'),
                 'quiet': False, 'no_warnings': True,
-                'socket_timeout': 30, 'retries': 3,
+                'socket_timeout': 20, 'retries': 3,
+                'nocheckcertificate': True,
+                'geo_bypass': True,
+                'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'extractor_args': {'youtube': ['player_client=android,web,tv']},
             }
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(video_url, download=True)
