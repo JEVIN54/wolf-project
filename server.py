@@ -183,56 +183,84 @@ class Handler(BaseHTTPRequestHandler):
 
     def search_artist_songs(self, artist_name):
         """
-        Search YouTube for an artist's top songs using yt-dlp.
-        Returns up to 15 songs with metadata (no download yet).
+        Search YouTube for an artist's top official songs using yt-dlp.
+        Returns up to 15 songs with metadata.
         """
-        search_query = f"{artist_name} şarkıları"
-        print(f"[Artist Search] Searching: {search_query}")
+        query_text = f"{artist_name} şarkıları"
+        print(f"[Artist Search] Searching: {query_text}")
 
         ydl_opts = {
             'quiet': True,
             'no_warnings': True,
             'skip_download': True,
-            'extract_flat': True,   # Don't download, just get playlist/search info
-            'socket_timeout': 15,
+            'extract_flat': True,
+            'socket_timeout': 12,
+            'nocheckcertificate': True,
+            'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         }
 
-        results = []
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(
-                f"ytsearch20:{artist_name}",
-                download=False
-            )
-            if not info or 'entries' not in info:
-                raise Exception("Sanatçı için şarkı bulunamadı.")
+        skip_words = [
+            'live', 'canlı', 'vlog', 'interview', 'röportaj', 'mix', 'compilation',
+            'react', 'reaksiyon', 'parodi', 'parody', 'kamera arkası', 'behind the scenes',
+            'trailer', 'fragman', 'podcast', 'dizi', 'film', 'edit', 'tiktok', 'shorts',
+            'speed up', 'slowed', 'nightcore', 'karaoke', 'enstrümantal', 'instrumental',
+            '1 saatlik', '1 hour', 'loop', 'bass boosted', 'tepki', 'reaction'
+        ]
 
-            for entry in info['entries']:
+        results = []
+        seen_ids = set()
+
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            # 1. Primary search: artist_name + şarkıları
+            info = ydl.extract_info(f"ytsearch30:{artist_name} şarkıları", download=False)
+            entries = (info.get('entries') or []) if info else []
+
+            # 2. Fallback search if few results found
+            if len(entries) < 6:
+                info2 = ydl.extract_info(f"ytsearch30:{artist_name}", download=False)
+                entries.extend((info2.get('entries') or []) if info2 else [])
+
+            lower_artist = artist_name.lower().strip()
+
+            for entry in entries:
                 if not entry:
                     continue
                 vid_id = entry.get('id')
-                raw_title = entry.get('title', '')
-                duration = entry.get('duration', 0)
-
-                # Skip very short (<60s) or very long (>8 min) videos
-                if duration and (duration < 60 or duration > 480):
+                if not vid_id or vid_id in seen_ids:
                     continue
 
-                # Skip videos that seem like lives, interviews, mixes
-                skip_words = ['live', 'canlı', 'vlog', 'interview', 'röportaj', 'mix', 'freestyle', 'cypher', 'compilation']
-                if any(w in raw_title.lower() for w in skip_words):
+                raw_title = entry.get('title', '')
+                uploader = (entry.get('uploader') or entry.get('channel') or '').lower()
+                duration = entry.get('duration', 0)
+                lower_title = raw_title.lower()
+
+                # Skip very short (<40s) or very long (>10 min) videos
+                if duration and (duration < 40 or duration > 600):
+                    continue
+
+                # Skip non-song content
+                if any(w in lower_title for w in skip_words):
+                    continue
+
+                # Relevance check: title or channel must match artist name, or be Topic channel
+                is_topic = "topic" in uploader or "official" in uploader
+                has_artist_in_title = lower_artist in lower_title or lower_artist in uploader
+
+                if len(lower_artist) >= 3 and not (has_artist_in_title or is_topic):
                     continue
 
                 title = clean_title(raw_title)
-                if not title or not vid_id:
+                if not title:
                     continue
 
+                seen_ids.add(vid_id)
                 results.append({
                     'id': vid_id,
                     'title': title,
                     'url': f"https://www.youtube.com/watch?v={vid_id}",
                     'thumbnail': entry.get('thumbnail') or f"https://i.ytimg.com/vi/{vid_id}/mqdefault.jpg",
                     'duration': duration,
-                    'audioUrl': None  # Will be set after download
+                    'audioUrl': None
                 })
 
                 if len(results) >= 15:
@@ -260,7 +288,7 @@ class Handler(BaseHTTPRequestHandler):
             cached = find_cached_file(vid_id)
             if cached:
                 print(f"[Cache HIT] {vid_id}")
-                return  # Already downloaded
+                return
 
             lock = get_download_lock(vid_id)
             with lock:
@@ -274,8 +302,10 @@ class Handler(BaseHTTPRequestHandler):
                     'outtmpl': os.path.join(CACHE_DIR, '%(id)s.%(ext)s'),
                     'quiet': True,
                     'no_warnings': True,
-                    'socket_timeout': 30,
+                    'socket_timeout': 20,
                     'retries': 2,
+                    'nocheckcertificate': True,
+                    'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
                 }
                 with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                     ydl.extract_info(song['url'], download=True)
