@@ -1,6 +1,6 @@
 /**
- * Web Audio API Synthesis Engine
- * HTML5 Audio + YouTube IFrame Fallback
+ * SynthEngine — YouTube IFrame tabanlı müzik motoru
+ * Şarkılar doğrudan YouTube üzerinden oynatılır (indirme yok)
  */
 
 export function extractYouTubeId(url) {
@@ -16,66 +16,118 @@ class SynthEngine {
     this.masterGain     = null;
     this.isPlaying      = false;
     this.isMuted        = false;
-    this.currentAudioEl = null;
     this.ytPlayer       = null;
     this.ytReady        = false;
     this.pendingPlay    = null;
 
-    const boot = document.readyState === "loading"
-      ? new Promise(r => document.addEventListener("DOMContentLoaded", r))
+    const boot = document.readyState === 'loading'
+      ? new Promise(r => document.addEventListener('DOMContentLoaded', r))
       : Promise.resolve();
     boot.then(() => this._initYTPlayer());
   }
 
   _initYTPlayer() {
     const create = () => {
-      const el = document.getElementById("ytPlayerContainer");
+      const el = document.getElementById('ytPlayerContainer');
       if (!el) return;
-      this.ytPlayer = new YT.Player("ytPlayerContainer", {
-        width: "320", height: "180",
-        playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, modestbranding: 1, rel: 0, playsinline: 1 },
+
+      this.ytPlayer = new YT.Player('ytPlayerContainer', {
+        width: '0',
+        height: '0',
+        playerVars: {
+          autoplay: 1,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
+          modestbranding: 1,
+          rel: 0,
+          playsinline: 1,
+          enablejsapi: 1,
+          origin: window.location.origin
+        },
         events: {
-          onReady: () => {
+          onReady: (e) => {
             this.ytReady = true;
+            try {
+              const iframe = e.target.getIframe();
+              if (iframe) {
+                iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
+                iframe.style.width = '0';
+                iframe.style.height = '0';
+                iframe.style.position = 'absolute';
+                iframe.style.opacity = '0';
+              }
+            } catch (_) {}
             if (this.pendingPlay) {
               const { videoId, startSeconds } = this.pendingPlay;
               this.pendingPlay = null;
               this._doPlayYT(videoId, startSeconds);
             }
           },
-          onError: e => console.warn("[SynthEngine] YT error:", e.data)
+          onStateChange: (e) => {
+            // YT.PlayerState.PLAYING = 1
+            if (e.data === 1) {
+              this.isPlaying = true;
+            }
+          },
+          onError: (e) => {
+            console.warn('[SynthEngine] YT error:', e.data);
+            this.isPlaying = false;
+          }
         }
       });
     };
+
     if (window.__ytAPIReady && window.YT?.Player) create();
     else { window.__ytQueue = window.__ytQueue || []; window.__ytQueue.push(create); }
   }
 
   init() {
     if (!this.ctx) {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      this.ctx = new Ctx();
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 0.85;
-      this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 64;
-      this.masterGain.connect(this.analyser);
-      this.analyser.connect(this.ctx.destination);
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        this.ctx = new Ctx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = 0.85;
+        this.analyser = this.ctx.createAnalyser();
+        this.analyser.fftSize = 64;
+        this.masterGain.connect(this.analyser);
+        this.analyser.connect(this.ctx.destination);
+      } catch (e) {
+        console.warn('[SynthEngine] AudioContext init failed:', e);
+      }
     }
-    if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+  }
+
+  userGestureUnlock() {
+    this.init();
+    if (this.ytPlayer) {
+      try {
+        if (this.ytPlayer.unMute) this.ytPlayer.unMute();
+        if (this.ytPlayer.setVolume) this.ytPlayer.setVolume(100);
+      } catch (_) {}
+    }
   }
 
   toggleMute() {
     this.isMuted = !this.isMuted;
     if (this.masterGain) this.masterGain.gain.value = this.isMuted ? 0 : 0.85;
-    if (this.currentAudioEl) this.currentAudioEl.volume = this.isMuted ? 0 : 0.9;
-    if (this.ytPlayer?.mute) this.isMuted ? this.ytPlayer.mute() : (this.ytPlayer.unMute(), this.ytPlayer.setVolume(100));
+    if (this.ytPlayer) {
+      try {
+        if (this.isMuted) this.ytPlayer.mute();
+        else { this.ytPlayer.unMute(); this.ytPlayer.setVolume(100); }
+      } catch (_) {}
+    }
     return this.isMuted;
   }
 
   /**
-   * Play a song. Instantly resolves local /audio_cache/<id>.m4a from YouTube URLs.
-   * Falls back to .webm, then YouTube IFrame stream.
+   * Şarkıyı YouTube üzerinden oynat.
+   * audioSrc: YouTube URL veya video ID içeren string
+   * durationSec: toplam süre (saniye)
    */
   playCustomAudio(audioSrc, durationSec) {
     this.init();
@@ -84,92 +136,59 @@ class SynthEngine {
 
     this.isPlaying = true;
     const dur = durationSec || 180;
-    // Guaranteed middle section: 30% to 70% of song length (e.g. 54s to 126s for a 3min song)
+    // Şarkının ortasından başla (%30 - %70)
     const startSec = Math.floor(dur * (0.30 + Math.random() * 0.40));
-    const ytId = extractYouTubeId(audioSrc);
+    const ytId = extractYouTubeId(audioSrc) || audioSrc;
 
-    // Instantly build local cache path from YT ID (0ms)
-    let finalSrc = audioSrc;
-    if (ytId && !audioSrc.startsWith("/audio_cache/") && !audioSrc.startsWith("blob:")) {
-      finalSrc = `/audio_cache/${ytId}.m4a`;
+    if (ytId && ytId.length === 11) {
+      this._playYT(ytId, startSec);
     }
-
-    if (finalSrc.startsWith("/audio_cache/") || finalSrc.startsWith("blob:")) {
-      this._playLocal(finalSrc, startSec, () => {
-        // Fallback 1: try .webm
-        if (ytId) {
-          this._playLocal(`/audio_cache/${ytId}.webm`, startSec, () => {
-            // Fallback 2: YouTube IFrame (file not downloaded yet)
-            this._playYT(ytId, startSec);
-          });
-        }
-      });
-      return;
-    }
-
-    // YouTube URL in full song mode
-    if (ytId) { this._playYT(ytId, startSec); return; }
-
-    this._playLocal(finalSrc, startSec, null);
-  }
-
-  _playLocal(src, startSeconds, onError) {
-    const audio = new Audio();
-    audio.crossOrigin = "anonymous";
-    this.currentAudioEl = audio;
-    let started = false;
-
-    audio.addEventListener("error", () => {
-      if (!started && onError) onError();
-    }, { once: true });
-
-    audio.addEventListener("loadedmetadata", () => {
-      started = true;
-      const dur = audio.duration;
-      // Seek to random position between 30% and 70% of actual song duration (min 30s)
-      const seekPos = dur > 40
-        ? Math.floor(dur * (0.30 + Math.random() * 0.40))
-        : Math.min(startSeconds, Math.max(10, dur * 0.3));
-      audio.currentTime = seekPos;
-      if (this.ctx && this.masterGain) {
-        try { this.ctx.createMediaElementSource(audio).connect(this.masterGain); } catch (_) {}
-      }
-      audio.volume = this.isMuted ? 0 : 0.9;
-      audio.play().catch(() => { if (onError) onError(); });
-    }, { once: true });
-
-    audio.addEventListener("ended", () => { this.isPlaying = false; }, { once: true });
-    audio.src = src;
-    audio.load();
   }
 
   _playYT(videoId, startSeconds) {
     if (!videoId) return;
-    if (this.ytReady && this.ytPlayer) this._doPlayYT(videoId, startSeconds);
-    else this.pendingPlay = { videoId, startSeconds };
+    if (this.ytReady && this.ytPlayer) {
+      this._doPlayYT(videoId, startSeconds);
+    } else {
+      this.pendingPlay = { videoId, startSeconds };
+    }
   }
 
   _doPlayYT(videoId, startSeconds) {
     try {
-      this.isMuted ? this.ytPlayer.mute() : (this.ytPlayer.unMute(), this.ytPlayer.setVolume(100));
-      this.ytPlayer.loadVideoById({ videoId, startSeconds, endSeconds: startSeconds + 30 });
-      setTimeout(() => { try { this.ytPlayer.playVideo(); } catch (_) {} }, 400);
-    } catch (e) { console.warn("[SynthEngine] YT play error:", e); }
+      if (this.ytPlayer && this.ytPlayer.loadVideoById) {
+        if (this.isMuted) this.ytPlayer.mute();
+        else { this.ytPlayer.unMute(); this.ytPlayer.setVolume(100); }
+        this.ytPlayer.loadVideoById({
+          videoId,
+          startSeconds,
+          endSeconds: startSeconds + 45
+        });
+        // Kısa gecikmeyle playVideo çağır (player'ın yüklenmesine izin ver)
+        setTimeout(() => {
+          try { this.ytPlayer.playVideo(); } catch (_) {}
+        }, 300);
+      }
+    } catch (e) {
+      console.warn('[SynthEngine] YT play error:', e);
+    }
   }
 
   stopBeat() {
     this.isPlaying = false;
     this.pendingPlay = null;
-    if (this.currentAudioEl) { this.currentAudioEl.pause(); this.currentAudioEl.src = ""; this.currentAudioEl = null; }
-    if (this.ytPlayer?.stopVideo) try { this.ytPlayer.stopVideo(); } catch (_) {}
+    if (this.ytPlayer) {
+      try { this.ytPlayer.stopVideo(); } catch (_) {}
+    }
   }
 
   playSuccessSound() {
-    this.init(); if (!this.ctx) return;
+    this.init();
+    if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     [523.25, 659.25, 783.99, 1046.50].forEach((freq, i) => {
       const o = this.ctx.createOscillator(), g = this.ctx.createGain();
-      o.type = "triangle";
+      o.type = 'triangle';
       o.frequency.setValueAtTime(freq, now + i * 0.07);
       g.gain.setValueAtTime(0.3, now + i * 0.07);
       g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.25);
@@ -179,12 +198,15 @@ class SynthEngine {
   }
 
   playWrongSound() {
-    this.init(); if (!this.ctx) return;
+    this.init();
+    if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     const o = this.ctx.createOscillator(), g = this.ctx.createGain();
-    o.type = "sawtooth";
-    o.frequency.setValueAtTime(160, now); o.frequency.linearRampToValueAtTime(80, now + 0.35);
-    g.gain.setValueAtTime(0.4, now); g.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(160, now);
+    o.frequency.linearRampToValueAtTime(80, now + 0.35);
+    g.gain.setValueAtTime(0.4, now);
+    g.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
     o.connect(g); g.connect(this.masterGain);
     o.start(now); o.stop(now + 0.35);
   }

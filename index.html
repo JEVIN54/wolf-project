@@ -12,16 +12,36 @@
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
+  <!-- YouTube IFrame API init — MUST be before the API script -->
   <script>
     window.__ytQueue = [];
     window.onYouTubeIframeAPIReady = function () {
       window.__ytAPIReady = true;
-      window.__ytQueue.forEach(fn => fn());
+      (window.__ytQueue || []).forEach(fn => fn());
       window.__ytQueue = [];
     };
   </script>
 
   <link rel="stylesheet" href="css/style.css">
+
+  <style>
+    /* YouTube player: visible enough for autoplay permission, hidden visually */
+    #ytPlayerWrapper {
+      position: fixed;
+      bottom: 0;
+      right: 0;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      opacity: 0.01;
+      pointer-events: none;
+      z-index: 0;
+    }
+    #ytPlayerWrapper iframe {
+      width: 200px !important;
+      height: 112px !important;
+    }
+  </style>
 </head>
 <body>
 
@@ -31,12 +51,15 @@
   <div class="bg-glow bg-glow-3"></div>
   <div class="grid-overlay"></div>
 
-  <div class="app-container" style="position:relative;">
+  <!--
+    YouTube player — must be in the DOM, visible (even 1px) for autoplay to work
+    on HTTPS sites. Never use display:none or visibility:hidden!
+  -->
+  <div id="ytPlayerWrapper">
+    <div id="ytPlayerContainer"></div>
+  </div>
 
-    <!-- Hidden YouTube player -->
-    <div id="ytPlayerWrapper" style="position:absolute;top:0;left:50%;transform:translateX(-50%);width:320px;height:180px;opacity:0.001;pointer-events:none;z-index:-1;">
-      <div id="ytPlayerContainer"></div>
-    </div>
+  <div class="app-container">
 
     <!-- ── HEADER ── -->
     <header class="app-header">
@@ -342,7 +365,11 @@
     </div>
   </div>
 
-  <script type="module" src="js/app.js"></script>
+  <!-- YouTube IFrame API — MUST be loaded AFTER the onYouTubeIframeAPIReady callback is defined -->
   <script src="https://www.youtube.com/iframe_api"></script>
+
+  <!-- App JS -->
+  <script type="module" src="js/app.js"></script>
+
 </body>
 </html>
