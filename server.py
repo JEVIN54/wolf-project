@@ -11,6 +11,7 @@ import re
 import json
 import mimetypes
 import urllib.parse
+import urllib.request
 import threading
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
@@ -18,15 +19,6 @@ import yt_dlp
 
 PORT = int(os.environ.get("PORT", 8080))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CACHE_DIR = os.path.join(BASE_DIR, "audio_cache")
-
-if not os.path.exists(CACHE_DIR):
-    os.makedirs(CACHE_DIR)
-
-_title_cache = {}
-_title_cache_lock = threading.Lock()
-_download_locks = {}
-_download_locks_lock = threading.Lock()
 
 
 def clean_title(raw_title):
@@ -39,34 +31,12 @@ def clean_title(raw_title):
     return title or raw_title
 
 
-def extract_video_id(url):
-    m = re.search(r'(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})', url)
-    return m.group(1) if m else None
-
-
-def find_cached_file(video_id):
-    if not video_id:
-        return None
-    for fname in os.listdir(CACHE_DIR):
-        if fname.startswith(video_id + ".") and not fname.endswith(".part"):
-            return fname
-    return None
-
-
-def get_download_lock(key):
-    with _download_locks_lock:
-        if key not in _download_locks:
-            _download_locks[key] = threading.Lock()
-        return _download_locks[key]
-
-
 def fallback_youtube_search(artist_name):
     """
     Zero-dependency direct YouTube HTML search scraper.
     Guaranteed fallback if yt-dlp is blocked or fails on cloud hosting.
     """
     try:
-        import urllib.request
         query = urllib.parse.quote(f"{artist_name} şarkıları")
         url = f"https://www.youtube.com/results?search_query={query}"
         req = urllib.request.Request(
@@ -175,16 +145,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(e)}, 500)
             return
 
-        if path_part == "/api/check_ready":
-            query = urllib.parse.parse_qs(query_part)
-            vid_id = (query.get("id") or [""])[0].strip()
-            if not vid_id:
-                self._send_json({"ready": False, "error": "id missing"})
-                return
-            cached = find_cached_file(vid_id)
-            self._send_json({"ready": bool(cached), "file": cached or ""})
-            return
-
         req_path = path_part.lstrip("/") or "index.html"
         file_path = os.path.normpath(os.path.join(BASE_DIR, req_path))
 
@@ -218,7 +178,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def search_artist_songs(self, artist_name):
         """
-        Search YouTube for an artist's top official songs using yt-dlp.
+        Search YouTube for an artist's top official songs using yt-dlp with HTML fallback.
         Returns up to 15 songs with metadata.
         """
         query_text = f"{artist_name} şarkıları"
