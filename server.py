@@ -196,7 +196,9 @@ class Handler(BaseHTTPRequestHandler):
             'extract_flat': True,
             'socket_timeout': 12,
             'nocheckcertificate': True,
+            'geo_bypass': True,
             'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'extractor_args': {'youtube': ['player_client=android,web,tv']},
         }
 
         skip_words = [
@@ -210,15 +212,23 @@ class Handler(BaseHTTPRequestHandler):
         results = []
         seen_ids = set()
 
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            # 1. Primary search: artist_name + şarkıları
-            info = ydl.extract_info(f"ytsearch30:{artist_name} şarkıları", download=False)
-            entries = (info.get('entries') or []) if info else []
+        search_queries = [
+            f"ytsearch30:{artist_name} şarkıları",
+            f"ytsearch30:{artist_name} official audio",
+            f"ytsearch30:{artist_name}"
+        ]
 
-            # 2. Fallback search if few results found
-            if len(entries) < 6:
-                info2 = ydl.extract_info(f"ytsearch30:{artist_name}", download=False)
-                entries.extend((info2.get('entries') or []) if info2 else [])
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            entries = []
+            for q in search_queries:
+                try:
+                    info = ydl.extract_info(q, download=False)
+                    res_entries = (info.get('entries') or []) if info else []
+                    entries.extend(res_entries)
+                    if len(entries) >= 10:
+                        break
+                except Exception as e:
+                    print(f"[Search query error] {q}: {e}")
 
             lower_artist = artist_name.lower().strip()
 
@@ -234,8 +244,8 @@ class Handler(BaseHTTPRequestHandler):
                 duration = entry.get('duration', 0)
                 lower_title = raw_title.lower()
 
-                # Skip very short (<40s) or very long (>10 min) videos
-                if duration and (duration < 40 or duration > 600):
+                # Skip very short (<35s) or very long (>12 min) videos
+                if duration and (duration < 35 or duration > 720):
                     continue
 
                 # Skip non-song content
@@ -267,7 +277,7 @@ class Handler(BaseHTTPRequestHandler):
                     break
 
         if not results:
-            raise Exception(f"'{artist_name}' için uygun şarkı bulunamadı.")
+            raise Exception(f"'{artist_name}' için şarkı bulunamadı. Lütfen ismi kontrol edip tekrar dene.")
 
         print(f"[Artist Search] Found {len(results)} songs for '{artist_name}'")
         return results

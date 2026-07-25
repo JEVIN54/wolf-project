@@ -31,12 +31,12 @@
   <div class="bg-glow bg-glow-3"></div>
   <div class="grid-overlay"></div>
 
-  <!-- Hidden YouTube player -->
-  <div id="ytPlayerWrapper" style="position:fixed;bottom:-9999px;left:-9999px;width:320px;height:180px;pointer-events:none;">
-    <div id="ytPlayerContainer"></div>
-  </div>
+  <div class="app-container" style="position:relative;">
 
-  <div class="app-container">
+    <!-- Hidden YouTube player -->
+    <div id="ytPlayerWrapper" style="position:absolute;top:0;left:50%;transform:translateX(-50%);width:320px;height:180px;opacity:0.001;pointer-events:none;z-index:-1;">
+      <div id="ytPlayerContainer"></div>
+    </div>
 
     <!-- ── HEADER ── -->
     <header class="app-header">

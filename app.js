@@ -88,7 +88,7 @@ async function startArtistSearch() {
     }
 
     loadedSongs = data.songs;
-    synthEngine.init();
+    synthEngine.userGestureUnlock();
     startQuiz();
   } catch (err) {
     console.error("[Artist Search]", err);

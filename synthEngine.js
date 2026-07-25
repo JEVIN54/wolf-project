@@ -32,18 +32,36 @@ class SynthEngine {
       const el = document.getElementById("ytPlayerContainer");
       if (!el) return;
       this.ytPlayer = new YT.Player("ytPlayerContainer", {
-        width: "320", height: "180",
-        playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, modestbranding: 1, rel: 0, playsinline: 1 },
+        width: "320",
+        height: "180",
+        host: "https://www.youtube-nocookie.com",
+        playerVars: {
+          autoplay: 1,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
+          modestbranding: 1,
+          rel: 0,
+          playsinline: 1,
+          enablejsapi: 1,
+          origin: window.location.origin
+        },
         events: {
-          onReady: () => {
+          onReady: (e) => {
             this.ytReady = true;
+            try {
+              const iframe = e.target.getIframe();
+              if (iframe) {
+                iframe.setAttribute("allow", "autoplay; encrypted-media");
+              }
+            } catch (_) {}
             if (this.pendingPlay) {
               const { videoId, startSeconds } = this.pendingPlay;
               this.pendingPlay = null;
               this._doPlayYT(videoId, startSeconds);
             }
           },
-          onError: e => console.warn("[SynthEngine] YT error:", e.data)
+          onError: (e) => console.warn("[SynthEngine] YT error:", e.data)
         }
       });
     };
@@ -63,6 +81,16 @@ class SynthEngine {
       this.analyser.connect(this.ctx.destination);
     }
     if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+  }
+
+  userGestureUnlock() {
+    this.init();
+    if (this.ytPlayer) {
+      try {
+        if (this.ytPlayer.unMute) this.ytPlayer.unMute();
+        if (this.ytPlayer.setVolume) this.ytPlayer.setVolume(100);
+      } catch (_) {}
+    }
   }
 
   toggleMute() {
