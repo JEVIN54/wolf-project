@@ -88,29 +88,13 @@ class SynthEngine {
     const startSec = Math.floor(dur * (0.30 + Math.random() * 0.40));
     const ytId = extractYouTubeId(audioSrc);
 
-    // Instantly build local cache path from YT ID (0ms)
-    let finalSrc = audioSrc;
+    // If YouTube ID is present, play instantly via YouTube IFrame stream (0ms latency, 100% cloud-reliable)
     if (ytId && !audioSrc.startsWith("/audio_cache/") && !audioSrc.startsWith("blob:")) {
-      finalSrc = `/audio_cache/${ytId}.m4a`;
-    }
-
-    if (finalSrc.startsWith("/audio_cache/") || finalSrc.startsWith("blob:")) {
-      this._playLocal(finalSrc, startSec, () => {
-        // Fallback 1: try .webm
-        if (ytId) {
-          this._playLocal(`/audio_cache/${ytId}.webm`, startSec, () => {
-            // Fallback 2: YouTube IFrame (file not downloaded yet)
-            this._playYT(ytId, startSec);
-          });
-        }
-      });
+      this._playYT(ytId, startSec);
       return;
     }
 
-    // YouTube URL in full song mode
-    if (ytId) { this._playYT(ytId, startSec); return; }
-
-    this._playLocal(finalSrc, startSec, null);
+    this._playLocal(audioSrc, startSec, null);
   }
 
   _playLocal(src, startSeconds, onError) {
@@ -127,14 +111,13 @@ class SynthEngine {
 
     audio.addEventListener("error", triggerError, { once: true });
 
-    // 3 second load timeout safeguard: fallback to YouTube stream if local audio stalls
     const loadTimeout = setTimeout(() => {
       if (!started) {
         console.warn("[_playLocal] Timeout loading local file, triggering fallback:", src);
         try { audio.pause(); audio.src = ""; } catch (_) {}
         triggerError();
       }
-    }, 3000);
+    }, 2500);
 
     audio.addEventListener("loadedmetadata", () => {
       clearTimeout(loadTimeout);
@@ -164,9 +147,11 @@ class SynthEngine {
 
   _doPlayYT(videoId, startSeconds) {
     try {
-      this.isMuted ? this.ytPlayer.mute() : (this.ytPlayer.unMute(), this.ytPlayer.setVolume(100));
-      this.ytPlayer.loadVideoById({ videoId, startSeconds, endSeconds: startSeconds + 30 });
-      setTimeout(() => { try { this.ytPlayer.playVideo(); } catch (_) {} }, 400);
+      if (this.ytPlayer && this.ytPlayer.loadVideoById) {
+        this.isMuted ? this.ytPlayer.mute() : (this.ytPlayer.unMute(), this.ytPlayer.setVolume(100));
+        this.ytPlayer.loadVideoById({ videoId, startSeconds, endSeconds: startSeconds + 45 });
+        this.ytPlayer.playVideo();
+      }
     } catch (e) { console.warn("[SynthEngine] YT play error:", e); }
   }
 

@@ -270,15 +270,6 @@ class Handler(BaseHTTPRequestHandler):
             raise Exception(f"'{artist_name}' için uygun şarkı bulunamadı.")
 
         print(f"[Artist Search] Found {len(results)} songs for '{artist_name}'")
-
-        # Start background downloads for all found songs
-        for song in results:
-            threading.Thread(
-                target=self._download_in_background,
-                args=(song,),
-                daemon=True
-            ).start()
-
         return results
 
     def _download_in_background(self, song):

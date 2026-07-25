@@ -88,18 +88,7 @@ async function startArtistSearch() {
     }
 
     loadedSongs = data.songs;
-    $("loadingStatus").textContent = `${loadedSongs.length} şarkı bulundu! İndiriliyor...`;
-
-    // Show loaded song list
-    renderLoadingSongs(loadedSongs);
-
-    // Wait for audio files to be ready (poll for first N songs)
-    await waitForDownloads(loadedSongs, progress => {
-      $("loadingProgress").style.width = progress + "%";
-      const ready = Math.round(loadedSongs.length * progress / 100);
-      $("loadingStatus").textContent = `${ready}/${loadedSongs.length} şarkı hazır...`;
-    });
-
+    synthEngine.init();
     startQuiz();
   } catch (err) {
     console.error("[Artist Search]", err);
