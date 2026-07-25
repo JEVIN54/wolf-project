@@ -89,7 +89,16 @@ async function startArtistSearch() {
 
     loadedSongs = data.songs;
     synthEngine.userGestureUnlock();
-    startQuiz();
+
+    // Show all songs ready with green checkmarks!
+    $("loadingStatus").textContent = `${loadedSongs.length}/${loadedSongs.length} Şarkı Hazır!`;
+    $("loadingProgress").style.width = "100%";
+    renderReadySongs(loadedSongs);
+
+    // Smooth transition to quiz after 1 second
+    setTimeout(() => {
+      startQuiz();
+    }, 1000);
   } catch (err) {
     console.error("[Artist Search]", err);
     showScreen("home");
@@ -98,10 +107,10 @@ async function startArtistSearch() {
   }
 }
 
-function renderLoadingSongs(songs) {
+function renderReadySongs(songs) {
   const ul = $("loadingSongList");
   ul.innerHTML = songs.map(s =>
-    `<li id="lsong-${s.id}"><i class="fa-solid fa-spinner spin-sm"></i> ${s.title}</li>`
+    `<li id="lsong-${s.id}"><i class="fa-solid fa-circle-check text-success"></i> ${s.title}</li>`
   ).join("");
 }
 
