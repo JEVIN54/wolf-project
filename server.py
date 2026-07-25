@@ -1,10 +1,10 @@
 import sys
+import io
 try:
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     sys.stderr.reconfigure(encoding='utf-8', errors='replace')
 except Exception:
-    pass  # Python version may not support reconfigure
-
+    pass
 
 import os
 import re
@@ -23,7 +23,6 @@ CACHE_DIR = os.path.join(BASE_DIR, "audio_cache")
 if not os.path.exists(CACHE_DIR):
     os.makedirs(CACHE_DIR)
 
-# In-memory caches
 _title_cache = {}
 _title_cache_lock = threading.Lock()
 _download_locks = {}
@@ -61,6 +60,62 @@ def get_download_lock(key):
         return _download_locks[key]
 
 
+def fallback_youtube_search(artist_name):
+    """
+    Zero-dependency direct YouTube HTML search scraper.
+    Guaranteed fallback if yt-dlp is blocked or fails on cloud hosting.
+    """
+    try:
+        import urllib.request
+        query = urllib.parse.quote(f"{artist_name} şarkıları")
+        url = f"https://www.youtube.com/results?search_query={query}"
+        req = urllib.request.Request(
+            url,
+            headers={
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8'
+            }
+        )
+        html = urllib.request.urlopen(req, timeout=8).read().decode('utf-8', errors='ignore')
+
+        results = []
+        seen_ids = set()
+
+        matches = re.findall(r'"videoId":"([A-Za-z0-9_-]{11})".*?"title":{"runs":\[{"text":"(.*?)"}\]', html)
+        lower_artist = artist_name.lower().strip()
+        skip_words = ['vlog', 'react', 'reaksiyon', 'parodi', 'röportaj', 'podcast', 'dizi', 'film', 'edit', 'tiktok', 'shorts', 'speed up', 'slowed', '1 saatlik', 'tepki']
+
+        for vid_id, raw_title in matches:
+            if vid_id in seen_ids:
+                continue
+            lower_title = raw_title.lower()
+            if any(w in lower_title for w in skip_words):
+                continue
+            if len(lower_artist) >= 3 and lower_artist not in lower_title:
+                continue
+
+            clean_t = clean_title(raw_title)
+            if not clean_t:
+                continue
+
+            seen_ids.add(vid_id)
+            results.append({
+                'id': vid_id,
+                'title': clean_t,
+                'url': f"https://www.youtube.com/watch?v={vid_id}",
+                'thumbnail': f"https://i.ytimg.com/vi/{vid_id}/mqdefault.jpg",
+                'duration': 180,
+                'audioUrl': None
+            })
+            if len(results) >= 15:
+                break
+
+        return results
+    except Exception as e:
+        print(f"[Fallback Search Error]: {e}")
+        return []
+
+
 class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
@@ -73,7 +128,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, OPTIONS, HEAD")
         self.send_header("Access-Control-Allow-Headers", "*")
         super().end_headers()
 
@@ -82,7 +137,6 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_HEAD(self):
-        """HEAD request — used by frontend to check if audio file is ready."""
         raw = self.path
         path_part = raw.split("?", 1)[0]
         req_path = path_part.lstrip("/") or "index.html"
@@ -104,11 +158,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_GET(self):
-
         raw = self.path
         path_part, query_part = (raw.split("?", 1) + [""])[:2]
 
-        # ── API: Search artist top songs ──────────────────────────────────────
         if path_part == "/api/search_artist":
             query = urllib.parse.parse_qs(query_part)
             artist = (query.get("name") or [""])[0].strip()
@@ -123,7 +175,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(e)}, 500)
             return
 
-        # ── API: Check if audio file is ready on disk ──────────────────────────
         if path_part == "/api/check_ready":
             query = urllib.parse.parse_qs(query_part)
             vid_id = (query.get("id") or [""])[0].strip()
@@ -134,22 +185,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"ready": bool(cached), "file": cached or ""})
             return
 
-
-        if path_part == "/api/fetch_song":
-            query = urllib.parse.parse_qs(query_part)
-            url = (query.get("url") or [""])[0].strip()
-            if not url:
-                self._send_json({"error": "url parameter missing"}, 400)
-                return
-            try:
-                result = self.download_song(url)
-                self._send_json(result)
-            except Exception as e:
-                print(f"[Fetch Song Error] {e}")
-                self._send_json({"error": str(e)}, 500)
-            return
-
-        # ── Static files ──────────────────────────────────────────────────────
         req_path = path_part.lstrip("/") or "index.html"
         file_path = os.path.normpath(os.path.join(BASE_DIR, req_path))
 
@@ -212,154 +247,79 @@ class Handler(BaseHTTPRequestHandler):
         results = []
         seen_ids = set()
 
-        search_queries = [
-            f"ytsearch30:{artist_name} şarkıları",
-            f"ytsearch30:{artist_name} official audio",
-            f"ytsearch30:{artist_name}"
-        ]
+        try:
+            search_queries = [
+                f"ytsearch30:{artist_name} şarkıları",
+                f"ytsearch30:{artist_name} official audio",
+                f"ytsearch30:{artist_name}"
+            ]
 
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            entries = []
-            for q in search_queries:
-                try:
-                    info = ydl.extract_info(q, download=False)
-                    res_entries = (info.get('entries') or []) if info else []
-                    entries.extend(res_entries)
-                    if len(entries) >= 10:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                entries = []
+                for q in search_queries:
+                    try:
+                        info = ydl.extract_info(q, download=False)
+                        res_entries = (info.get('entries') or []) if info else []
+                        entries.extend(res_entries)
+                        if len(entries) >= 10:
+                            break
+                    except Exception as e:
+                        print(f"[Search query error] {q}: {e}")
+
+                lower_artist = artist_name.lower().strip()
+
+                for entry in entries:
+                    if not entry:
+                        continue
+                    vid_id = entry.get('id')
+                    if not vid_id or vid_id in seen_ids:
+                        continue
+
+                    raw_title = entry.get('title', '')
+                    uploader = (entry.get('uploader') or entry.get('channel') or '').lower()
+                    duration = entry.get('duration', 0)
+                    lower_title = raw_title.lower()
+
+                    if duration and (duration < 35 or duration > 720):
+                        continue
+
+                    if any(w in lower_title for w in skip_words):
+                        continue
+
+                    is_topic = "topic" in uploader or "official" in uploader
+                    has_artist_in_title = lower_artist in lower_title or lower_artist in uploader
+
+                    if len(lower_artist) >= 3 and not (has_artist_in_title or is_topic):
+                        continue
+
+                    title = clean_title(raw_title)
+                    if not title:
+                        continue
+
+                    seen_ids.add(vid_id)
+                    results.append({
+                        'id': vid_id,
+                        'title': title,
+                        'url': f"https://www.youtube.com/watch?v={vid_id}",
+                        'thumbnail': entry.get('thumbnail') or f"https://i.ytimg.com/vi/{vid_id}/mqdefault.jpg",
+                        'duration': duration,
+                        'audioUrl': None
+                    })
+
+                    if len(results) >= 15:
                         break
-                except Exception as e:
-                    print(f"[Search query error] {q}: {e}")
+        except Exception as err:
+            print(f"[yt-dlp Error] {err}, using HTML scraper fallback...")
 
-            lower_artist = artist_name.lower().strip()
-
-            for entry in entries:
-                if not entry:
-                    continue
-                vid_id = entry.get('id')
-                if not vid_id or vid_id in seen_ids:
-                    continue
-
-                raw_title = entry.get('title', '')
-                uploader = (entry.get('uploader') or entry.get('channel') or '').lower()
-                duration = entry.get('duration', 0)
-                lower_title = raw_title.lower()
-
-                # Skip very short (<35s) or very long (>12 min) videos
-                if duration and (duration < 35 or duration > 720):
-                    continue
-
-                # Skip non-song content
-                if any(w in lower_title for w in skip_words):
-                    continue
-
-                # Relevance check: title or channel must match artist name, or be Topic channel
-                is_topic = "topic" in uploader or "official" in uploader
-                has_artist_in_title = lower_artist in lower_title or lower_artist in uploader
-
-                if len(lower_artist) >= 3 and not (has_artist_in_title or is_topic):
-                    continue
-
-                title = clean_title(raw_title)
-                if not title:
-                    continue
-
-                seen_ids.add(vid_id)
-                results.append({
-                    'id': vid_id,
-                    'title': title,
-                    'url': f"https://www.youtube.com/watch?v={vid_id}",
-                    'thumbnail': entry.get('thumbnail') or f"https://i.ytimg.com/vi/{vid_id}/mqdefault.jpg",
-                    'duration': duration,
-                    'audioUrl': None
-                })
-
-                if len(results) >= 15:
-                    break
+        if not results:
+            print("[Search] Running HTML scraper fallback...")
+            results = fallback_youtube_search(artist_name)
 
         if not results:
             raise Exception(f"'{artist_name}' için şarkı bulunamadı. Lütfen ismi kontrol edip tekrar dene.")
 
         print(f"[Artist Search] Found {len(results)} songs for '{artist_name}'")
         return results
-
-    def _download_in_background(self, song):
-        """Downloads a song audio file to disk in background."""
-        try:
-            vid_id = song['id']
-            cached = find_cached_file(vid_id)
-            if cached:
-                print(f"[Cache HIT] {vid_id}")
-                return
-
-            lock = get_download_lock(vid_id)
-            with lock:
-                cached = find_cached_file(vid_id)
-                if cached:
-                    return
-
-                print(f"[Download] Fetching audio: {vid_id} — {song['title']}")
-                ydl_opts = {
-                    'format': '140/251/249/250/139/ba[ext=m4a]/ba[ext=webm]/ba/b',
-                    'outtmpl': os.path.join(CACHE_DIR, '%(id)s.%(ext)s'),
-                    'quiet': True,
-                    'no_warnings': True,
-                    'socket_timeout': 15,
-                    'retries': 3,
-                    'nocheckcertificate': True,
-                    'geo_bypass': True,
-                    'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-                    'extractor_args': {'youtube': ['player_client=android,web,tv']},
-                }
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    ydl.extract_info(song['url'], download=True)
-                print(f"[Download] Done: {vid_id}")
-        except Exception as e:
-            print(f"[Download Warning] {song.get('id')}: {e}")
-
-    def download_song(self, video_url):
-        """Download a single song synchronously (used for on-demand fetch)."""
-        video_id = extract_video_id(video_url)
-
-        if video_id:
-            cached_file = find_cached_file(video_id)
-            if cached_file:
-                title = _title_cache.get(video_id, clean_title(video_id))
-                return {"status": "ok", "id": video_id, "title": title,
-                        "audioUrl": f"/audio_cache/{cached_file}"}
-
-        lock = get_download_lock(video_id or video_url)
-        with lock:
-            if video_id:
-                cached_file = find_cached_file(video_id)
-                if cached_file:
-                    return {"status": "ok", "id": video_id,
-                            "title": _title_cache.get(video_id, ""),
-                            "audioUrl": f"/audio_cache/{cached_file}"}
-
-            ydl_opts = {
-                'format': '140/251/249/250/139/ba[ext=m4a]/ba[ext=webm]/ba/b',
-                'outtmpl': os.path.join(CACHE_DIR, '%(id)s.%(ext)s'),
-                'quiet': False, 'no_warnings': True,
-                'socket_timeout': 20, 'retries': 3,
-                'nocheckcertificate': True,
-                'geo_bypass': True,
-                'user_agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-                'extractor_args': {'youtube': ['player_client=android,web,tv']},
-            }
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(video_url, download=True)
-                dl_id = info.get("id") or video_id
-                title = clean_title(info.get("title", ""))
-                if dl_id:
-                    with _title_cache_lock:
-                        _title_cache[dl_id] = title
-
-            audio_file = find_cached_file(dl_id)
-            if not audio_file:
-                raise Exception("Ses dosyası indirilemedi.")
-
-            return {"status": "ok", "id": dl_id, "title": title,
-                    "audioUrl": f"/audio_cache/{audio_file}"}
 
 
 if __name__ == "__main__":
